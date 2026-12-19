@@ -48,7 +48,7 @@ schtasks /create /f /tn LyAiClip /sc once /st 23:59 /sd 01/01/2030 /it /tr "C:\W
 schtasks /create /f /tn LyAiVoz  /sc once /st 23:59 /sd 01/01/2030 /it /tr "C:\Windows\System32\conhost.exe --headless powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $env:USERPROFILE\lyai-voz.ps1"
 ```
 
-Interactive tasks (`/it`) are required so the scripts can access the logged-on desktop clipboard and microphone. They never run on a schedule; the server triggers them via `schtasks /run`.
+Interactive tasks (`/it`) are required so the scripts can access the logged-on desktop clipboard and microphone. They never run on a schedule; the server triggers them via `schtasks /run`. If your corporate AV/EDR flags `-ExecutionPolicy Bypass`, sign the local scripts or use `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` and omit `-ExecutionPolicy Bypass`.
 
 ### 4. Configure plugin options (`/config`)
 
@@ -61,9 +61,10 @@ Set `sshHost`, `sshUser`, `sshKey`, `windowsHome`, `transcriber`, and optionally
 - Remote filenames (`lyai-voz-seg*.wav`, clipboard paths, phone screenshots) are strictly validated against path traversal before transfer.
 - Text coming from the PC or phone is stripped of terminal control/escape sequences before insertion into the prompt.
 - `~/.config/lyai/bridge.conf` is parsed as plain `KEY=VALUE` (never `source`d) and only loaded if owned by the current user and not a symlink.
+- Optional `sudo -n` calls (`tailscale file get` for `/taildrop` and `journalctl -u ssh` in `lyai-equipo`) are strictly non-interactive (`-n` never prompts for a password and gracefully falls back if you have not configured sudoers).
 
 Found a vulnerability? Report it privately via the **Security** tab.
 
 ## License
 
-MIT
+MIT. Independent community project, not affiliated with Anthropic, Microsoft, Google, or Tailscale.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """lyai-equipo — desde qué equipo viene esta sesión, sin tabla fija de equipos.
-Salida: «<equipo> <usuario> <ip_tailscale>». Windows → equipo = su nombre en Tailscale (knx, kat…);
+Salida: «<equipo> <usuario> <ip_tailscale>». Windows → equipo = su nombre en Tailscale (my-pc, laptop…);
 Android → «movil». Orden:
- 1) $LYAI_EQUIPO (knx|kat|movil|<nombre>)  2) IP Tailscale de origen de la sesión
+ 1) $LYAI_EQUIPO (my-pc|laptop|movil|<nombre>)  2) IP Tailscale de origen de la sesión
  3) llave SSH de la sesión (journal de sshd, por puerto; man 5 sshd_config LogLevel)
  4) único equipo conectado en `tailscale status --json` (campo Online) → se aprende su llave
  5) varios conectados: el único Windows, con aviso. Si no puede decidir: error, nunca supone.
