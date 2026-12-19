@@ -1,0 +1,14 @@
+{
+  "name": "lyai-taildrop-band",
+  "owner": {
+    "name": "LyAi Labs"
+  },
+  "plugins": [
+    {
+      "name": "taildrop-band",
+      "source": "./",
+      "description": "Bridge between a Windows PC (or Android/Termux phone) and a remote Claude Code session over SSH: paste clipboard images/files/text (Alt+V), record and transcribe voice notes with live waveform (Alt+R), and fetch Taildrop files.",
+      "version": "0.4.0"
+    }
+  ]
+}

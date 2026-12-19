@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# lyai-voz empezar | parar — graba el micrófono del PC Windows (tarea LyAiVoz) y, al parar, imprime la transcripción.
+set -u
+B=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+CFG=${LYAI_BRIDGE_CONF:-$HOME/.config/lyai/bridge.conf}
+if [ -f "$CFG" ] && [ -O "$CFG" ] && [ ! -L "$CFG" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in
+      LYAI_SSH_KEY|LYAI_SSH_CONTROL_PATH|LYAI_CLIP_DIR|LYAI_VOZ_TASK|LYAI_TRANSCRIBER)
+        [ -z "${!k:-}" ] && printf -v "$k" '%s' "$v" ;;
+    esac
+  done < <(grep -E '^LYAI_[A-Z0-9_]+=' "$CFG" | sed 's/\r$//')
+fi
+[ -n "${LYAI_SSH_KEY:-}" ] || { echo "ERROR: falta LYAI_SSH_KEY (en entorno o $CFG)" >&2; exit 1; }
+VOZ_TASK=${LYAI_VOZ_TASK:-LyAiVoz}
+[[ $VOZ_TASK =~ ^[A-Za-z0-9_-]+$ ]] || { echo "ERROR: LYAI_VOZ_TASK no válido" >&2; exit 1; }
+TRANSCRIBER=${LYAI_TRANSCRIBER:-$B/transcribir-voz}
+K=(-i "$LYAI_SSH_KEY" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5)
+[ -n "${LYAI_SSH_CONTROL_PATH:-}" ] && K+=(-o ControlMaster=auto -o "ControlPath=$LYAI_SSH_CONTROL_PATH" -o ControlPersist=10m)
+read -r EQ U H < <("$B/lyai-equipo") || exit 1
+[ "${EQ:-}" = movil ] && { echo "ERROR: sesión desde el móvil: usa movil-bridge" >&2; exit 1; }
+[ -z "${U:-}" ] || [ "$U" = - ] && { echo "ERROR: no sé el usuario de Windows de ${EQ:-?}: lyai-equipo alta <equipo> <usuario>" >&2; exit 1; }
+[[ $U =~ ^[A-Za-z0-9._-]+$ && $H =~ ^[A-Za-z0-9._-]+$ && $U != -* && $H != -* ]] || { echo "ERROR: usuario/host con caracteres no permitidos" >&2; exit 1; }
+S=$("$B/lyai-voz-dir") || exit 1
+D=$U@$H; W="C:\\Users\\$U"; WS="/C:/Users/$U"; DIR=${LYAI_CLIP_DIR:-$S}; mkdir -p -m 700 "$DIR"
+case "${1:-}" in
+  empezar)
+    if ssh "${K[@]}" -- "$D" "schtasks /run /tn $VOZ_TASK" >/dev/null; then
+      LYAI_EQUIPO=$EQ setsid -f "$B/lyai-voz-vivo" >/dev/null 2>&1 </dev/null
+      echo "Grabando en $EQ (máx 5 min). Para terminar: lyai-voz parar"
+    else echo "ERROR: no pude lanzar $VOZ_TASK" >&2; exit 1; fi ;;
+  parar)
+    touch "$S/vivo.stop"
+    ssh "${K[@]}" -- "$D" "type nul > $W\\lyai-voz.stop" >/dev/null 2>&1
+    f="$DIR/voz-$(date +%s%3N).m4a"
+    for i in $(seq 15); do sleep 1
+      o=$(ssh "${K[@]}" -- "$D" "type $W\\lyai-voz.ok" 2>/dev/null) || continue
+      [[ $o == *OK* ]] || { echo "ERROR: ${o:0:100}" >&2; exit 1; }
+      sftp -b - "${K[@]}" -- "$D" <<<"get \"$WS/lyai-voz.m4a\" \"$f\"" >/dev/null 2>&1 || { echo "ERROR: no pude traer la grabación" >&2; exit 1; }
+      "$TRANSCRIBER" "$f"; exit $?
+    done; echo "ERROR: $EQ no terminó la grabación" >&2; exit 1 ;;
+  *) echo "uso: lyai-voz empezar|parar" >&2; exit 2 ;;
+esac

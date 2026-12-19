@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Imprime (y crea con 0700) la carpeta privada de estado de voz/portapapeles.
+# Regla única para todos los lectores/escritores: /run/user/<uid> si existe y es nuestro, si no ~/.cache.
+set -eu
+S=/run/user/$(id -u); { [ -d "$S" ] && [ -O "$S" ]; } || S=$HOME/.cache
+S=$S/lyai-voz; mkdir -p -m 700 "$S"; chmod 700 "$S"
+[ -O "$S" ] && [ ! -L "$S" ] || { echo "lyai-voz-dir: $S no es nuestro" >&2; exit 1; }
+printf '%s\n' "$S"

@@ -1,0 +1,80 @@
+{
+  "name": "taildrop-band",
+  "version": "0.4.0",
+  "description": "Puente PC Windows → Claude Code en servidor por SSH: pega imágenes y archivos (Alt+V), graba notas de voz transcritas (Alt+R), Taildrop.",
+  "userConfig": {
+    "sshHost": {
+      "type": "string",
+      "title": "Host SSH del PC",
+      "description": "Nombre o IP del PC Windows (p. ej. su nombre en Tailscale)",
+      "default": ""
+    },
+    "sshUser": {
+      "type": "string",
+      "title": "Usuario SSH del PC",
+      "description": "Usuario de Windows",
+      "default": ""
+    },
+    "sshKey": {
+      "type": "string",
+      "title": "Clave SSH",
+      "description": "Ruta en el servidor de la clave privada para entrar al PC",
+      "default": ""
+    },
+    "windowsHome": {
+      "type": "string",
+      "title": "Carpeta de usuario en Windows",
+      "description": "Donde viven lyai-clip.ps1 y lyai-voz.ps1, p. ej. C:\\Users\\Nombre",
+      "default": ""
+    },
+    "vozTask": {
+      "type": "string",
+      "title": "Tarea de voz",
+      "description": "Tarea programada interactiva que ejecuta lyai-voz.ps1",
+      "default": "LyAiVoz"
+    },
+    "localDir": {
+      "type": "string",
+      "title": "Carpeta local",
+      "description": "Carpeta del servidor donde dejar lo traído del PC (privada; vacío = desactivado)",
+      "default": ""
+    },
+    "taildropDir": {
+      "type": "string",
+      "title": "Carpeta de Taildrop",
+      "description": "Carpeta del servidor para archivos de Taildrop (vacío = desactivado)",
+      "default": ""
+    },
+    "transcriber": {
+      "type": "string",
+      "title": "Transcriptor",
+      "description": "Comando que recibe la ruta de un audio e imprime su texto (p. ej. un script con Whisper)",
+      "default": ""
+    },
+    "sshControlPath": {
+      "type": "string",
+      "title": "ControlPath de SSH (opcional)",
+      "description": "Reutiliza la conexión SSH, p. ej. ~/.ssh/cm/%C (la carpeta debe existir con 0700). Vacío = sin multiplexar",
+      "default": ""
+    },
+    "helpersDir": {
+      "type": "string",
+      "title": "Carpeta de los scripts auxiliares",
+      "description": "Donde están lyai-pegar/lyai-voz/lyai-voz-vivo/movil-bridge. Vacío = se buscan en el PATH",
+      "default": ""
+    },
+    "deviceCommand": {
+      "type": "string",
+      "title": "Detector de equipo (opcional)",
+      "description": "Comando que imprime «<equipo> <usuario> <host>» del equipo desde el que escribes. Vacío = se usan sshHost/sshUser",
+      "default": ""
+    },
+    "autoFetchWindowsPaths": {
+      "type": "boolean",
+      "title": "Traer rutas C:\\ del prompt",
+      "description": "Al enviar, descarga del PC los archivos cuyas rutas C:\\... aparezcan en el prompt",
+      "default": false
+    }
+  },
+  "types": "./types/index.d.ts"
+}

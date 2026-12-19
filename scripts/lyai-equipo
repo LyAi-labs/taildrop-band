@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""lyai-equipo — desde qué equipo viene esta sesión, sin tabla fija de equipos.
+Salida: «<equipo> <usuario> <ip_tailscale>». Windows → equipo = su nombre en Tailscale (knx, kat…);
+Android → «movil». Orden:
+ 1) $LYAI_EQUIPO (knx|kat|movil|<nombre>)  2) IP Tailscale de origen de la sesión
+ 3) llave SSH de la sesión (journal de sshd, por puerto; man 5 sshd_config LogLevel)
+ 4) único equipo conectado en `tailscale status --json` (campo Online) → se aprende su llave
+ 5) varios conectados: el único Windows, con aviso. Si no puede decidir: error, nunca supone.
+Registro (usuarios y llaves aprendidas): ~/.config/lyai/equipos.json ·  alta: lyai-equipo alta <equipo> <usuario>
+Ref: https://tailscale.com/docs/reference/tailscale-cli · https://manpages.ubuntu.com/manpages/jammy/man5/sshd_config.5.html"""
+import json, os, re, subprocess, sys
+CFG = os.path.expanduser('~/.config/lyai/equipos.json')
+
+def cargar():
+    try: return json.load(open(CFG))
+    except Exception: return {"usuarios": {}, "llaves": {}}
+def guardar(c):
+    os.makedirs(os.path.dirname(CFG), mode=0o700, exist_ok=True)
+    tmp = CFG + '.tmp'; json.dump(c, open(tmp, 'w'), indent=2); os.replace(tmp, CFG)
+def avisa(m): print(f'lyai-equipo: {m}', file=sys.stderr)
+
+def pares():
+    try: d = json.loads(subprocess.run(['tailscale', 'status', '--json'], capture_output=True, text=True, timeout=8).stdout)
+    except Exception: return []
+    out = []
+    for p in (d.get('Peer') or {}).values():
+        os_ = (p.get('OS') or '').lower()
+        if os_ not in ('windows', 'android'): continue
+        nombre = re.sub(r'[^a-z0-9-]+', '-', (p.get('HostName') or '').lower()).strip('-')
+        out.append({'nombre': nombre, 'os': os_, 'ip': (p.get('TailscaleIPs') or ['-'])[0], 'online': bool(p.get('Online'))})
+    return out
+
+def salida(p, c):
+    eq = 'movil' if p['os'] == 'android' else p['nombre']
+    print(eq, c['usuarios'].get(p['nombre'], '-'), p['ip']); sys.exit(0)
+
+def buscar(eq, ps):
+    """eq = nombre de Windows o «movil» (prefiere el Android conectado)."""
+    if eq == 'movil':
+        a = [p for p in ps if p['os'] == 'android']
+        a.sort(key=lambda p: not p['online']); return a[0] if a else None
+    return next((p for p in ps if p['nombre'] == eq), None)
+
+def llave_sesion(ip, puerto):
+    try: j = subprocess.run(['sudo', '-n', 'journalctl', '-u', 'ssh', '--since', '-7d', '--no-pager', '-o', 'cat'],
+                            capture_output=True, text=True, timeout=10).stdout
+    except Exception: return None
+    h = None
+    for l in j.splitlines():
+        if f'from {ip} port {puerto} ssh2' in l:
+            m = re.search(r'SHA256:[A-Za-z0-9+/=]+', l); h = m.group(0) if m else h
+    return h
+
+def main():
+    c = cargar(); ps = pares()
+    if len(sys.argv) == 4 and sys.argv[1] == 'alta':
+        c['usuarios'][sys.argv[2]] = sys.argv[3]; guardar(c); print('ok'); return
+    if not ps: avisa('tailscale no responde'); sys.exit(1)
+    eq = os.environ.get('LYAI_EQUIPO', '').strip()
+    if eq:
+        p = buscar(eq, ps)
+        if p: salida(p, c)
+        avisa(f'LYAI_EQUIPO={eq} no está en Tailscale')
+    ip, puerto = (os.environ.get('SSH_CONNECTION', '').split() + ['', ''])[:2]
+    p = next((p for p in ps if p['ip'] == ip), None)
+    if p: salida(p, c)
+    fp = None
+    if ip and puerto:
+        import shutil, subprocess as _sp
+        vdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lyai-voz-dir')
+        if not os.path.isfile(vdir): vdir = shutil.which('lyai-voz-dir') or ''
+        sd = _sp.run([vdir], capture_output=True, text=True).stdout.strip() if vdir else ''
+        cache = os.path.join(sd, f'equipo-fp-{re.sub(r"[^0-9A-Za-z.:]", "_", ip)}-{re.sub(r"[^0-9]", "_", puerto)}') if sd else ''
+        if cache and os.path.exists(cache): fp = open(cache).read().strip() or None
+        else:
+            fp = llave_sesion(ip, puerto)
+            if cache:
+                fd = os.open(cache, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, 'w') as fh: fh.write(fp or '')
+    if fp and fp in c['llaves']:
+        p = buscar(c['llaves'][fp], ps)
+        if p: salida(p, c)
+    on = [p for p in ps if p['online']]
+    if len(on) == 1:
+        if fp: c['llaves'][fp] = 'movil' if on[0]['os'] == 'android' else on[0]['nombre']; guardar(c)
+        salida(on[0], c)
+    win = [p for p in on if p['os'] == 'windows']
+    if len(win) == 1:
+        avisa(f'llave de sesión desconocida y varios equipos conectados: uso {win[0]["nombre"]} (/origen para cambiar)')
+        salida(win[0], c)
+    avisa('no sé desde qué equipo vienes: usa /origen <equipo> (conectados: ' + ', '.join(p['nombre'] for p in on) + ')')
+    sys.exit(1)
+main()

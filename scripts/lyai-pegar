@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# lyai-pegar — trae lo copiado en el portapapeles del PC Windows (tarea LyAiClip) al servidor.
+# Configuración por variables de entorno o ~/.config/lyai/bridge.conf (0600):
+#   LYAI_SSH_KEY, LYAI_SSH_CONTROL_PATH, LYAI_CLIP_DIR, LYAI_CLIP_TASK,
+#   LYAI_PROJECT_ROOT, LYAI_AUTO_GITIGNORE.
+set -u
+B=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+CFG=${LYAI_BRIDGE_CONF:-$HOME/.config/lyai/bridge.conf}
+if [ -f "$CFG" ] && [ -O "$CFG" ] && [ ! -L "$CFG" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in
+      LYAI_SSH_KEY|LYAI_SSH_CONTROL_PATH|LYAI_CLIP_DIR|LYAI_CLIP_TASK|LYAI_PROJECT_ROOT|LYAI_AUTO_GITIGNORE)
+        [ -z "${!k:-}" ] && printf -v "$k" '%s' "$v" ;;
+    esac
+  done < <(grep -E '^LYAI_[A-Z0-9_]+=' "$CFG" | sed 's/\r$//')
+fi
+[ -n "${LYAI_SSH_KEY:-}" ] || { echo "ERROR: falta LYAI_SSH_KEY (en entorno o $CFG)" >&2; exit 1; }
+S=$("$B/lyai-voz-dir") || exit 1
+CLIP_TASK=${LYAI_CLIP_TASK:-LyAiClip}
+[[ $CLIP_TASK =~ ^[A-Za-z0-9_-]+$ ]] || { echo "ERROR: LYAI_CLIP_TASK no válido" >&2; exit 1; }
+K=(-i "$LYAI_SSH_KEY" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5)
+[ -n "${LYAI_SSH_CONTROL_PATH:-}" ] && K+=(-o ControlMaster=auto -o "ControlPath=$LYAI_SSH_CONTROL_PATH" -o ControlPersist=10m)
+read -r EQ U H < <("$B/lyai-equipo") || exit 1
+[ "$U" = - ] && { echo "ERROR: no sé el usuario de Windows de $EQ: lyai-equipo alta $EQ <usuario>" >&2; exit 1; }
+[ "$EQ" = movil ] && { echo "ERROR: sesión desde el móvil: usa movil-bridge" >&2; exit 1; }
+ok() { [[ $1 =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ ]]; }; ok "$U" && ok "$H" || { echo "ERROR: usuario o host no válido" >&2; exit 1; }
+D=$U@$H
+W="C:\\Users\\$U"; WS="/C:/Users/$U"; DIR=${LYAI_CLIP_DIR:-$S/clip}; mkdir -p -m 700 "$DIR"
+ssh "${K[@]}" -- "$D" "del /q $W\\lyai-clip.txt 2>nul" >/dev/null 2>&1
+ssh "${K[@]}" -- "$D" "schtasks /run /tn $CLIP_TASK" >/dev/null || { echo "ERROR: no pude lanzar $CLIP_TASK en $EQ" >&2; exit 1; }
+L=$(mktemp "$S/clip-list.XXXXXX"); trap 'rm -f "$L" "${T:-}"' EXIT
+found=
+for i in $(seq 10); do sleep 1; sftp -b - "${K[@]}" -- "$D" <<<"get \"$WS/lyai-clip.txt\" \"$L\"" >/dev/null 2>&1 && { found=1; break; }; done
+[ -n "$found" ] || { echo "ERROR: $CLIP_TASK no respondió" >&2; exit 1; }
+mapfile -t R < <(sed 's/^\xEF\xBB\xBF//; s/\r$//' "$L" | grep -v '^\s*$')
+[ ${#R[@]} -gt 0 ] || { echo "ERROR: el portapapeles no tiene texto, imagen ni archivos" >&2; exit 1; }
+WIN_RE='^[A-Za-z]:\\[^"*?<>|]+$'
+if [[ ${R[0]} == TEXTO:* ]]; then
+  w=${R[0]#TEXTO:}; T=$(mktemp "$S/clip-txt.XXXXXX")
+  [[ $w =~ $WIN_RE && $w != *..* ]] || { echo "ERROR: ruta de texto no válida" >&2; exit 1; }
+  sftp -b - "${K[@]}" -- "$D" <<<"get \"/${w//\\//}\" \"$T\"" >/dev/null 2>&1 || { echo "ERROR: no pude traer el texto" >&2; exit 1; }
+  echo "@@LYAI-TEXTO@@"; sed 's/^\xEF\xBB\xBF//; s/\r$//' "$T"; exit 0
+fi
+s=$(date +%s%3N); n=0; lote=; out=()
+for w in "${R[@]}"; do
+  [[ $w =~ $WIN_RE && $w != *..* ]] || { echo "ERROR: ruta omitida: $w" >&2; continue; }
+  n=$((n+1)); b=${w##*\\}; f="$s-$n-${b//[^A-Za-z0-9._-]/_}"; p=${w//\\//}
+  lote+="get \"/$p\" \"$f\""$'\n'; out+=("$f")
+done
+[ ${#out[@]} -gt 0 ] || { echo "ERROR: ninguna ruta válida en el portapapeles" >&2; exit 1; }
+(cd "$DIR" && sftp -b - "${K[@]}" -- "$D" <<<"$lote" >/dev/null 2>&1)
+PR=
+if [ -n "${LYAI_PROJECT_ROOT:-}" ]; then
+  root=${LYAI_PROJECT_ROOT%/}
+  case "$PWD/" in "$root/"*/*)
+    rel=${PWD#"$root/"}; PR="$root/${rel%%/*}" ;;
+  esac
+  [ -n "$PR" ] && [ -d "$PR/.git" ] || PR=
+fi
+if [ -n "$PR" ]; then
+  mkdir -p "$PR/media/capturas"
+  if [ "${LYAI_AUTO_GITIGNORE:-0}" = "1" ]; then
+    gi="$PR/.gitignore"; grep -qxF 'media/capturas/' "$gi" 2>/dev/null || echo 'media/capturas/' >> "$gi"
+  fi
+fi
+for f in "${out[@]}"; do
+  [ -f "$DIR/$f" ] || { echo "ERROR: falló $f" >&2; continue; }
+  if [ -n "$PR" ] && cp "$DIR/$f" "$PR/media/capturas/$f"; then echo "$PR/media/capturas/$f"; else echo "$DIR/$f"; fi
+done

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# lyai-voz-vivo: mientras grabas (Alt+R), trae los trozos de 3 s que el PC va escribiendo,
+# transcribe lo acumulado y lo deja en <estado>/vivo.txt (el mod lo enseña en directo).
+# Para al existir <estado>/vivo.stop. El texto final lo pone lyai-voz parar (m4a completo).
+# <estado> = lyai-voz-dir (privado, 0700).
+set -u
+B=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+CFG=${LYAI_BRIDGE_CONF:-$HOME/.config/lyai/bridge.conf}
+if [ -f "$CFG" ] && [ -O "$CFG" ] && [ ! -L "$CFG" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in
+      LYAI_SSH_KEY|LYAI_SSH_CONTROL_PATH|LYAI_TRANSCRIBER)
+        [ -z "${!k:-}" ] && printf -v "$k" '%s' "$v" ;;
+    esac
+  done < <(grep -E '^LYAI_[A-Z0-9_]+=' "$CFG" | sed 's/\r$//')
+fi
+[ -n "${LYAI_SSH_KEY:-}" ] || exit 1
+TRANSCRIBER=${LYAI_TRANSCRIBER:-$B/transcribir-voz}
+K=(-i "$LYAI_SSH_KEY" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5)
+[ -n "${LYAI_SSH_CONTROL_PATH:-}" ] && K+=(-o ControlMaster=auto -o "ControlPath=$LYAI_SSH_CONTROL_PATH" -o ControlPersist=10m)
+read -r EQ U H < <("$B/lyai-equipo") || exit 1
+[[ ${U:-} =~ ^[A-Za-z0-9._-]+$ && ${H:-} =~ ^[A-Za-z0-9._-]+$ && $U != -* && $H != -* ]] || exit 1
+D=$U@$H; W="C:\\Users\\$U"; WS="/C:/Users/$U"
+S=$("$B/lyai-voz-dir") || exit 1
+T=$(mktemp -d "$S/vivo.XXXXXX"); OUT=$S/vivo.txt; STOP=$S/vivo.stop
+: > "$OUT"; rm -f "$STOP"; trap 'rm -rf "$T"' EXIT
+n=0
+for _ in $(seq 400); do
+  [ -e "$STOP" ] && break
+  lv=$(ssh "${K[@]}" -- "$D" "type $W\\lyai-voz.lvl" 2>/dev/null | tr -d '\r')
+  python3 -c 'import json,sys,time,os
+v=[float(x) for x in sys.argv[1].split()][-64:]
+t=open(sys.argv[2]).read() if os.path.exists(sys.argv[2]) else ""
+tmp=sys.argv[3]+".tmp"; json.dump({"fase":"grabando","niveles":v,"vivo":t,"t":int(time.time()*1000)},open(tmp,"w")); os.replace(tmp,sys.argv[3])' "$lv" "$OUT" "$S/estado.json" 2>/dev/null || true
+  segs=$(ssh "${K[@]}" -- "$D" "dir /b $W\\lyai-voz-seg*.wav" 2>/dev/null | tr -d '\r' | grep -E '^lyai-voz-seg[0-9]{1,5}\.wav$' | sort)
+  c=$(printf '%s\n' "$segs" | grep -c wav || true)
+  if [ "$c" -gt $((n+1)) ]; then
+    for f in $(printf '%s\n' "$segs" | head -n $((c-1)) | tail -n +$((n+1))); do
+      sftp -b - "${K[@]}" -- "$D" <<<"get \"$WS/$f\" \"$T/$f\"" >/dev/null 2>&1
+    done; n=$((c-1))
+    ls "$T"/lyai-voz-seg*.wav | sed "s/^/file '/;s/$/'/" > "$T/l.txt"
+    ffmpeg -nostdin -loglevel error -y -f concat -safe 0 -i "$T/l.txt" -c copy "$T/todo.wav" &&
+      txt=$("$TRANSCRIBER" "$T/todo.wav" 2>/dev/null | grep -v '^CLAUDE_BIN') &&
+      [[ $txt != "(no se oyó nada"* ]] && printf '%s' "$txt" > "$OUT.tmp" && mv "$OUT.tmp" "$OUT"
+  else sleep 0.3; fi
+done

@@ -1,0 +1,25 @@
+# Copy to ~/.config/lyai/bridge.conf (chmod 600) and adjust to your setup.
+# Environment variables with the same names override values in this file.
+
+LYAI_SSH_KEY=/home/me/.ssh/id_ed25519_pc
+# Optional SSH multiplexing ControlPath (parent dir must exist with mode 0700):
+# LYAI_SSH_CONTROL_PATH=/home/me/.ssh/cm/%C
+
+# Optional directory for pasted files/audio (empty = private $XDG_RUNTIME_DIR/lyai-voz/clip):
+# LYAI_CLIP_DIR=/home/me/scratch/clip
+
+# Windows Task Scheduler names (default: LyAiClip / LyAiVoz):
+LYAI_CLIP_TASK=LyAiClip
+LYAI_VOZ_TASK=LyAiVoz
+
+# Command that takes an audio file path and prints its transcription to stdout:
+LYAI_TRANSCRIBER=/usr/local/bin/transcribir-voz
+
+# Optional: if set, pasting from a git repo under this root also copies captures to <repo>/media/capturas/
+# LYAI_PROJECT_ROOT=/home/me/projects
+# LYAI_AUTO_GITIGNORE=0
+
+# Optional Android (Termux) bridge over Tailscale:
+# LYAI_MOVIL_SSH_KEY=/home/me/.ssh/id_ed25519_termux
+# LYAI_MOVIL_SSH_PORT=8022
+# LYAI_MOVIL_DIR=/home/me/scratch/movil

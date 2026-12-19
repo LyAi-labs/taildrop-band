@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Puente servidor → Android (Termux) para el mod taildrop-band.
+#   movil-bridge clip | captura | voz-empezar | voz-parar | ping
+# Requiere en el móvil: sshd en puerto configurado (8022), app Termux:API + paquete termux-api, y termux-setup-storage (captura).
+set -u
+B=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+CFG=${LYAI_BRIDGE_CONF:-$HOME/.config/lyai/bridge.conf}
+if [ -f "$CFG" ] && [ -O "$CFG" ] && [ ! -L "$CFG" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in
+      LYAI_MOVIL_SSH_KEY|LYAI_MOVIL_SSH_PORT|LYAI_MOVIL_DIR|LYAI_TRANSCRIBER)
+        [ -z "${!k:-}" ] && printf -v "$k" '%s' "$v" ;;
+    esac
+  done < <(grep -E '^LYAI_[A-Z0-9_]+=' "$CFG" | sed 's/\r$//')
+fi
+err() { echo "ERROR: $*" >&2; exit 1; }
+[ -n "${LYAI_MOVIL_SSH_KEY:-}" ] || err "falta LYAI_MOVIL_SSH_KEY (en entorno o $CFG)"
+PORT=${LYAI_MOVIL_SSH_PORT:-8022}
+[[ $PORT =~ ^[0-9]{1,5}$ ]] || err "LYAI_MOVIL_SSH_PORT no válido"
+TRANSCRIBER=${LYAI_TRANSCRIBER:-$B/transcribir-voz}
+S=$("$B/lyai-voz-dir") || exit 1
+if [ -z "${MOVIL_HOST:-}" ]; then read -r _ MU MI < <(LYAI_EQUIPO=movil "$B/lyai-equipo") || exit 1; MOVIL_HOST=$MU@$MI; fi
+H=$MOVIL_HOST
+[[ $H =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9._][A-Za-z0-9._-]*$ ]] || err "MOVIL_HOST no válido"
+K=(-i "$LYAI_MOVIL_SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5)
+S_SSH=(ssh "${K[@]}" -p "$PORT" -- "$H")
+DIR=${LYAI_MOVIL_DIR:-$S/movil}; mkdir -p -m 700 "$DIR"
+vivo() { "${S_SSH[@]}" true 2>/dev/null || err "el móvil no responde por SSH (¿Tailscale y sshd de Termux activos?)"; }
+api() { "${S_SSH[@]}" 'command -v termux-clipboard-get >/dev/null' || err "falta termux-api en el móvil (pkg install termux-api + app Termux:API)"; }
+case "${1:-}" in
+  ping) vivo ;;
+  clip) vivo; api
+        t=$("${S_SSH[@]}" 'timeout 10 termux-clipboard-get') || err "termux-clipboard-get falló (¿app Termux:API instalada?)"
+        [ -n "$t" ] || err "el portapapeles del móvil está vacío (solo admite texto)"; printf '%s\n' "$t" ;;
+  captura) vivo
+        r=$("${S_SSH[@]}" 'ls -t ~/storage/shared/Pictures/Screenshots/* ~/storage/dcim/Screenshots/* 2>/dev/null | head -1')
+        [ -n "$r" ] || err "no encuentro capturas (¿ejecutaste termux-setup-storage?)"
+        [[ $r == /* && $r != *..* && $r != *$'\n'* ]] || err "ruta de captura no válida"
+        f="$DIR/$(date +%s)-$(basename "$r" | tr -c 'A-Za-z0-9._-' _)"
+        scp -q "${K[@]}" -P "$PORT" -- "$H:$r" "$f" || err "no pude traer $r"; echo "$f" ;;
+  voz-empezar) vivo; api
+        "${S_SSH[@]}" 'rm -f ~/lyai-voz.m4a; termux-microphone-record -q >/dev/null 2>&1; termux-microphone-record -e aac -l 300 -f ~/lyai-voz.m4a' >/dev/null || err "no pude empezar a grabar" ;;
+  voz-parar) "${S_SSH[@]}" 'termux-microphone-record -q' >/dev/null 2>&1; sleep 1
+        f="$DIR/voz-$(date +%s).m4a"
+        scp -q "${K[@]}" -P "$PORT" -- "$H:lyai-voz.m4a" "$f" || err "no pude traer el audio del móvil"
+        "$TRANSCRIBER" "$f" || err "no pude transcribir $f" ;;
+  *) err "uso: movil-bridge ping|clip|captura|voz-empezar|voz-parar" ;;
+esac
