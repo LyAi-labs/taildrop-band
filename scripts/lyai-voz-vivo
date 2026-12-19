@@ -40,7 +40,7 @@ tmp=sys.argv[3]+".tmp"; json.dump({"fase":"grabando","niveles":v,"vivo":t,"t":in
     done; n=$((c-1))
     ls "$T"/lyai-voz-seg*.wav | sed "s/^/file '/;s/$/'/" > "$T/l.txt"
     ffmpeg -nostdin -loglevel error -y -f concat -safe 0 -i "$T/l.txt" -c copy "$T/todo.wav" &&
-      txt=$("$TRANSCRIBER" "$T/todo.wav" 2>/dev/null | grep -v '^CLAUDE_BIN') &&
+      txt=$("$TRANSCRIBER" "$T/todo.wav" 2>/dev/null) &&
       [[ $txt != "(no se oyó nada"* ]] && printf '%s' "$txt" > "$OUT.tmp" && mv "$OUT.tmp" "$OUT"
   else sleep 0.3; fi
 done

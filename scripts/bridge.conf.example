@@ -13,7 +13,7 @@ LYAI_CLIP_TASK=LyAiClip
 LYAI_VOZ_TASK=LyAiVoz
 
 # Command that takes an audio file path and prints its transcription to stdout:
-LYAI_TRANSCRIBER=/usr/local/bin/transcribir-voz
+LYAI_TRANSCRIBER=/usr/local/bin/whisper-to-text
 
 # Optional: if set, pasting from a git repo under this root also copies captures to <repo>/media/capturas/
 # LYAI_PROJECT_ROOT=/home/me/projects

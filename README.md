@@ -65,6 +65,11 @@ Set `sshHost`, `sshUser`, `sshKey`, `windowsHome`, `transcriber`, and optionally
 
 Found a vulnerability? Report it privately via the **Security** tab.
 
+## Limitations
+
+- UI messages and toasts are currently in Spanish (English PRs welcome).
+- One voice recording at a time, up to 5 minutes.
+
 ## License
 
 MIT. Independent community project, not affiliated with Anthropic, Microsoft, Google, or Tailscale.
